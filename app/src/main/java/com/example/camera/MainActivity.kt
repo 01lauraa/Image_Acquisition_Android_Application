@@ -98,7 +98,6 @@ fun CameraScreen(modifier: Modifier = Modifier, onBack: () -> Unit) {
     var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var lastPhotoFile: File? by remember { mutableStateOf(null) }
 
-    // Permission launcher
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { isGranted ->
@@ -108,13 +107,11 @@ fun CameraScreen(modifier: Modifier = Modifier, onBack: () -> Unit) {
         }
     }
 
-    // Ask for camera permission
     LaunchedEffect(Unit) {
         permissionLauncher.launch(Manifest.permission.CAMERA)
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        // Camera preview
         AndroidView(
             factory = { ctx ->
                 val previewView = PreviewView(ctx).apply {
@@ -163,7 +160,6 @@ fun CameraScreen(modifier: Modifier = Modifier, onBack: () -> Unit) {
             modifier = Modifier.fillMaxSize()
         )
 
-        // Overlay rectangle (guide for hand)
         Box(
             modifier = Modifier
                 .align(androidx.compose.ui.Alignment.Center)
@@ -171,7 +167,6 @@ fun CameraScreen(modifier: Modifier = Modifier, onBack: () -> Unit) {
                 .border(3.dp, Color.Red)
         )
 
-        // Capture button
         Button(
             onClick = {
                 val photoFile = File(
@@ -191,9 +186,12 @@ fun CameraScreen(modifier: Modifier = Modifier, onBack: () -> Unit) {
                         override fun onImageSaved(output: ImageCapture.OutputFileResults) {
                             val photoPath = photoFile.absolutePath
                             val rawBitmap = android.graphics.BitmapFactory.decodeFile(photoPath)
-
-                            // ✅ Fix EXIF orientation
                             val bitmap = rotateBitmapIfRequired(photoPath, rawBitmap)
+
+                            val detector = YoloDetector(context)
+                            val result = detector.runInference(bitmap)
+                            Log.d("YOLO", "First detections: ${result.take(10)}")
+
 
                             val tooDark = ImageQualityChecker.isTooDark(bitmap)
                             val blurry = ImageQualityChecker.isBlurry(bitmap)
@@ -208,7 +206,23 @@ fun CameraScreen(modifier: Modifier = Modifier, onBack: () -> Unit) {
                                 photoFile.delete()
                                 lastPhotoFile = null
                             } else {
-                                previewBitmap = bitmap
+                                try {
+                                    val detector = YoloDetector(context)
+                                    val result = detector.runInference(bitmap)
+                                    Log.d("YOLO", "Inference done. First detections: ${result.take(10)}")
+
+                                    val detections = YoloUtils.parseDetections(result, bitmap.width, bitmap.height)
+
+                                    val bitmapWithBoxes = YoloUtils.drawDetections(bitmap, detections)
+
+                                    previewBitmap = bitmapWithBoxes
+
+                                    Log.d("YOLO", "${detections.size} detections drawn on image")
+
+                                } catch (e: Exception) {
+                                    Log.e("YOLO", " Error running model: ${e.message}")
+                                    errorMessage = "Error running model: ${e.message}"
+                                }
                             }
                         }
                     }
@@ -221,7 +235,6 @@ fun CameraScreen(modifier: Modifier = Modifier, onBack: () -> Unit) {
             Text("Capture")
         }
 
-        // Popup for errors
         errorMessage?.let { msg ->
             androidx.compose.material3.AlertDialog(
                 onDismissRequest = { errorMessage = null },
@@ -235,7 +248,6 @@ fun CameraScreen(modifier: Modifier = Modifier, onBack: () -> Unit) {
             )
         }
 
-        // Popup for successful photo
         previewBitmap?.let { bmp ->
             androidx.compose.material3.AlertDialog(
                 onDismissRequest = { previewBitmap = null },
